@@ -105,7 +105,7 @@ export default function Agendados() {
             value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && buscarTitular()} />
           <button onClick={buscarTitular}
-            className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700">
+            className="bg-brand-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-brand-700">
             {buscando ? 'Buscando...' : 'Buscar'}
           </button>
         </div>
@@ -157,7 +157,7 @@ export default function Agendados() {
           </div>
         </div>
         <button onClick={handleGuardar}
-          className="mt-4 bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-lg text-sm">
+          className="mt-4 bg-brand-600 hover:bg-brand-700 text-white px-5 py-2 rounded-lg text-sm">
           Agendar
         </button>
       </div>
@@ -241,7 +241,7 @@ export default function Agendados() {
 
           <button
             onClick={() => alert('📞 Función de llamada próximamente disponible')}
-            className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl text-sm font-medium transition mb-4">
+            className="w-full flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 text-white py-3 rounded-xl text-sm font-medium transition mb-4">
             <span className="text-lg">📞</span>
             Iniciar llamada
           </button>

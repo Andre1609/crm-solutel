@@ -8,11 +8,11 @@ export default function Campanas() {
 
   const [campanas, setCampanas] = useState([]);
   const [cargando, setCargando] = useState(true);
-  const [form, setForm] = useState({ campana_nombre: '', campana_descripcion: '' });
+  const [form, setForm] = useState({ campana_nombre: '', campana_descripcion: '', campana_clawback_dias: '' });
   const [msg, setMsg] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [seleccionada, setSeleccionada] = useState(null);
-  const [formEditar, setFormEditar] = useState({ campana_nombre: '', campana_descripcion: '' });
+  const [formEditar, setFormEditar] = useState({ campana_nombre: '', campana_descripcion: '', campana_clawback_dias: '' });
 
   const cargar = () => {
     axios.get('http://localhost:3000/api/catalogo/campanas/admin', { headers })
@@ -23,6 +23,8 @@ export default function Campanas() {
 
   useEffect(() => { cargar(); }, []);
 
+  const soloDias = (valor) => valor.replace(/\D/g, '').slice(0, 4);
+
   const avisar = (texto, ok = true) => setMsg({ texto, ok });
   const errorDe = (err, defecto) => err.response?.data?.mensaje || defecto;
 
@@ -32,7 +34,7 @@ export default function Campanas() {
     try {
       await axios.post('http://localhost:3000/api/catalogo/campanas', form, { headers });
       avisar('✅ Campaña creada correctamente');
-      setForm({ campana_nombre: '', campana_descripcion: '' });
+      setForm({ campana_nombre: '', campana_descripcion: '', campana_clawback_dias: '' });
       cargar();
     } catch (err) { avisar(`❌ ${errorDe(err, 'Error al crear la campaña')}`, false); }
     finally { setGuardando(false); }
@@ -40,7 +42,7 @@ export default function Campanas() {
 
   const abrir = (c) => {
     setSeleccionada(c);
-    setFormEditar({ campana_nombre: c.campana_nombre, campana_descripcion: c.campana_descripcion || '' });
+    setFormEditar({ campana_nombre: c.campana_nombre, campana_descripcion: c.campana_descripcion || '', campana_clawback_dias: c.campana_clawback_dias ? String(c.campana_clawback_dias) : '' });
   };
 
   const guardarCambios = async (c, cambios, textoOk) => {
@@ -49,6 +51,7 @@ export default function Campanas() {
         campana_nombre: c.campana_nombre,
         campana_descripcion: c.campana_descripcion,
         campana_activa: c.campana_activa,
+        campana_clawback_dias: c.campana_clawback_dias ?? '',
         ...cambios,
       }, { headers });
       avisar(textoOk);
@@ -70,26 +73,35 @@ export default function Campanas() {
       <div className="bg-white rounded-xl shadow p-5 mb-6">
         <h3 className="font-semibold text-gray-700 mb-3">Nueva Campaña</h3>
         {msg && <p className={`text-sm mb-3 ${msg.ok ? 'text-green-700' : 'text-red-600'}`}>{msg.texto}</p>}
-        <div className="grid grid-cols-2 gap-3">
-          <div>
+        <div className="grid grid-cols-12 gap-3">
+          <div className="col-span-12 md:col-span-5">
             <label className="text-xs text-gray-500">Nombre</label>
             <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" maxLength={100}
               placeholder="Ej: MiPodo"
               value={form.campana_nombre} onChange={(e) => setForm({ ...form, campana_nombre: e.target.value })} />
           </div>
-          <div>
+          <div className="col-span-12 md:col-span-5">
             <label className="text-xs text-gray-500">Descripción (opcional)</label>
             <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
               value={form.campana_descripcion} onChange={(e) => setForm({ ...form, campana_descripcion: e.target.value })} />
           </div>
+          <div className="col-span-12 md:col-span-2">
+            <label className="text-xs text-gray-500">Clawback (días)</label>
+            <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" inputMode="numeric" placeholder="Ej: 62"
+              value={form.campana_clawback_dias} onChange={(e) => setForm({ ...form, campana_clawback_dias: soloDias(e.target.value) })} />
+          </div>
         </div>
         <button onClick={handleCrear} disabled={guardando}
-          className="mt-4 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm">
+          className="mt-4 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm">
           {guardando ? 'Creando...' : 'Crear Campaña'}
         </button>
       </div>
 
-      <p className="text-xs text-gray-500 mb-3">{campanas.length} campaña(s)</p>
+      <p className="text-xs text-gray-500 mb-1">{campanas.length} campaña(s)</p>
+      <p className="text-xs text-gray-400 mb-3">
+        Clawback: días que una venta activada de la campaña mantiene su CUPS bloqueado, contados desde la fecha de activación.
+        Pasado ese plazo, el CUPS se puede volver a cargar. Sin días, el CUPS queda protegido mientras la venta siga vigente.
+      </p>
 
       <div className="bg-white rounded-xl shadow overflow-x-auto">
         <table className="w-full text-sm">
@@ -97,6 +109,7 @@ export default function Campanas() {
             <tr>
               <th className="px-4 py-3 text-left">Campaña</th>
               <th className="px-4 py-3 text-left">Descripción</th>
+              <th className="px-4 py-3 text-left">Clawback</th>
               <th className="px-4 py-3 text-left">Ventas</th>
               <th className="px-4 py-3 text-left">Estado</th>
               <th className="px-4 py-3 text-left">Acciones</th>
@@ -104,13 +117,14 @@ export default function Campanas() {
           </thead>
           <tbody>
             {cargando ? (
-              <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400">Cargando...</td></tr>
+              <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">Cargando...</td></tr>
             ) : campanas.length === 0 ? (
-              <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400">No hay campañas registradas</td></tr>
+              <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">No hay campañas registradas</td></tr>
             ) : campanas.map(c => (
               <tr key={c.campana_id} className="border-t border-gray-100 hover:bg-gray-50">
                 <td className="px-4 py-3 font-medium text-gray-800">{c.campana_nombre}</td>
                 <td className="px-4 py-3 text-gray-500">{c.campana_descripcion || '-'}</td>
+                <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{c.campana_clawback_dias ? `${c.campana_clawback_dias} días` : <span className="text-gray-400">Sin plazo</span>}</td>
                 <td className="px-4 py-3 text-gray-600">{c.total_ventas}</td>
                 <td className="px-4 py-3">
                   <span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${c.campana_activa ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
@@ -152,10 +166,17 @@ export default function Campanas() {
                   value={formEditar.campana_descripcion}
                   onChange={(e) => setFormEditar({ ...formEditar, campana_descripcion: e.target.value })} />
               </div>
+              <div>
+                <label className="text-xs text-gray-500">Días de clawback (vacío = sin plazo)</label>
+                <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" inputMode="numeric" placeholder="Ej: 62"
+                  value={formEditar.campana_clawback_dias}
+                  onChange={(e) => setFormEditar({ ...formEditar, campana_clawback_dias: soloDias(e.target.value) })} />
+                <p className="text-xs text-gray-400 mt-1">Una venta activada de esta campaña mantiene su CUPS bloqueado hasta cumplir estos días desde su activación.</p>
+              </div>
             </div>
             <div className="flex gap-3 mt-6">
               <button onClick={() => setSeleccionada(null)} className="flex-1 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm">Cancelar</button>
-              <button onClick={handleEditar} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium">Guardar cambios</button>
+              <button onClick={handleEditar} className="flex-1 bg-brand-600 hover:bg-brand-700 text-white py-2 rounded-lg text-sm font-medium">Guardar cambios</button>
             </div>
           </div>
         </div>

@@ -3,23 +3,47 @@ import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
 import { bancoDesdeIban, ibanEspanolValido } from '../utils/bancos';
+import { calcularEdad } from '../utils/edad';
+import { normalizarCups, cupsEstado, provinciaDesdeCp, PEAJES_GAS, PEAJES_LUZ, peajeLuzDesdePotencia, peajeLuzCompatible } from '../utils/suministro';
 import { normalizarDocumento, documentoValido, completarLetraControl, TIPOS_DOCUMENTO } from '../utils/documentos';
 
-const tiposDocumento = ['GRABACION','DNI','CONTRATO','FACTURA','OTRO'];
-const MAX_MB = 10;
 const CAMPOS_TITULAR = [
   'titular_nombres', 'titular_apellidos', 'titular_nacionalidad', 'titular_fecha_nacimiento', 'titular_edad',
   'titular_telefono_fijo', 'titular_telefono_movil', 'titular_correo', 'titular_banco', 'titular_iban'
 ];
 // Datos editables de un titular como texto (null -> '', fecha -> AAAA-MM-DD)
-const camposDe = (t) => Object.fromEntries(CAMPOS_TITULAR.map(k =>
-  [k, k === 'titular_fecha_nacimiento' ? String(t?.[k] ?? '').slice(0, 10) : String(t?.[k] ?? '')]));
+const camposDe = (t) => {
+  const campos = Object.fromEntries(CAMPOS_TITULAR.map(k =>
+    [k, k === 'titular_fecha_nacimiento' ? String(t?.[k] ?? '').slice(0, 10) : String(t?.[k] ?? '')]));
+  // La edad siempre sale de la fecha de nacimiento
+  if (campos.titular_fecha_nacimiento) campos.titular_edad = calcularEdad(campos.titular_fecha_nacimiento);
+  return campos;
+};
 const TITULAR_VACIO = {
   titular_tipo_documento: 'NIF', titular_dni: '', titular_nombres: '', titular_apellidos: '', titular_nacionalidad: '',
   titular_fecha_nacimiento: '', titular_edad: '', titular_telefono_fijo: '',
   titular_telefono_movil: '', titular_correo: '', titular_banco: '', titular_iban: ''
 };
-const estadosVenta = ['PDT FIRMA','FIRMADO','CANCELADO','BAJA RECUPERADA','BAJA NO RECUPERADA','ACTIVADO','BAJA','VERI KO','VOLTEADA'];
+const SERVICIOS = ['LUZ', 'GAS', 'LUZ Y GAS'];
+
+const fechaCorta = (iso) => String(iso).split('-').reverse().join('/');
+
+// Aviso bajo un CUPS que ya está cargado en otra venta
+function AvisoCups({ venta }) {
+  if (!venta) return null;
+  return (
+    <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-2 py-1 mt-1">
+      {venta.libre_desde
+        ? <>⛔ Este CUPS está en periodo de clawback ({venta.campana}, {venta.clawback_dias} días) por la venta VT-{venta.venta_id}. Podrá cargarse de nuevo desde el {fechaCorta(venta.libre_desde)}.</>
+        : <>⛔ Este CUPS ya está cargado en la venta VT-{venta.venta_id} ({venta.revision === 'PENDIENTE' ? 'pendiente de revisión' : venta.estado}). No se puede cargar de nuevo mientras siga vigente.</>}
+    </p>
+  );
+}
+const FORM_VACIO = {
+  venta_servicio: '', venta_campana_id: '', venta_tarifa_id: '',
+  venta_cups_luz: '', venta_cups_gas: '', venta_potencia_luz: '', venta_peaje_luz: '', venta_peaje_gas: '',
+  venta_direccion: '', venta_codigo_postal: '', venta_localidad: '', venta_provincia: ''
+};
 
 export default function Ventas() {
   const { token } = useAuth();
@@ -31,20 +55,16 @@ export default function Ventas() {
   const [buscando, setBuscando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [msg, setMsg] = useState('');
-  const [archivos, setArchivos] = useState([]);
-  const [dragging, setDragging] = useState(false);
   const [bancoAuto, setBancoAuto] = useState(false);
-  const [recienRegistrado, setRecienRegistrado] = useState(false);
+  const [provinciaAuto, setProvinciaAuto] = useState(false);
+  const [peajeLuzAuto, setPeajeLuzAuto] = useState(false);
+  const [cupsProtegido, setCupsProtegido] = useState({ luz: null, gas: null });
   const [letraAuto, setLetraAuto] = useState(false);
   const [edicion, setEdicion] = useState(camposDe(null));
 
   const [nuevoTitular, setNuevoTitular] = useState(TITULAR_VACIO);
 
-  const [form, setForm] = useState({
-    venta_fecha: '', venta_campana_id: '', venta_tarifa_id: '',
-    venta_metodo_confirmacion: 'LLAMADA', venta_codigo_sms: '',
-    venta_estado: 'PDT FIRMA', venta_observacion: ''
-  });
+  const [form, setForm] = useState(FORM_VACIO);
 
   useEffect(() => {
     axios.get('http://localhost:3000/api/catalogo/campanas', { headers }).then(res => setCampanas(res.data));
@@ -55,7 +75,6 @@ export default function Ventas() {
   const documentoNormalizado = normalizarDocumento(nuevoTitular.titular_dni);
 
   useEffect(() => {
-    setRecienRegistrado(false);
     if (documentoNormalizado.length < 5) { setTitular(null); setBuscando(false); return; }
     let cancelado = false;
     setBuscando(true);
@@ -88,6 +107,47 @@ export default function Ventas() {
     setNuevoTitular({ ...nuevoTitular, titular_dni: completado });
   };
 
+  // Según el servicio se piden los CUPS: uno si es luz o gas, dos si es luz y gas
+  const usaLuz = form.venta_servicio === 'LUZ' || form.venta_servicio === 'LUZ Y GAS';
+  const usaGas = form.venta_servicio === 'GAS' || form.venta_servicio === 'LUZ Y GAS';
+
+  // Al completar un CUPS se consulta si ya está cargado en una venta vigente (las canceladas y dadas de baja no cuentan)
+  const consultarCups = (tipo, valor, activo) => {
+    const cups = normalizarCups(valor);
+    if (!activo || !/^ES\d{16}[A-Z]{2}(\d[A-Z])?$/.test(cups)) {
+      setCupsProtegido(prev => (prev[tipo] ? { ...prev, [tipo]: null } : prev));
+      return undefined;
+    }
+    let cancelado = false;
+    const espera = setTimeout(() => {
+      axios.get(`http://localhost:3000/api/ventas/cups/${cups}`, { headers })
+        .then(res => { if (!cancelado) setCupsProtegido(prev => ({ ...prev, [tipo]: res.data.protegido ? res.data.venta : null })); })
+        .catch(() => {});
+    }, 400);
+    return () => { cancelado = true; clearTimeout(espera); };
+  };
+  useEffect(() => consultarCups('luz', form.venta_cups_luz, usaLuz), [form.venta_cups_luz, usaLuz]);
+  useEffect(() => consultarCups('gas', form.venta_cups_gas, usaGas), [form.venta_cups_gas, usaGas]);
+
+  // El peaje de luz se completa solo con la potencia: hasta 15 kW es 2.0TD y por encima, 3.0TD.
+  // Si el asesor eligió otro (por ejemplo 6.1TD de alta tensión) y sigue siendo compatible, no se pisa.
+  const cambiarPotencia = (valor) => {
+    const potencia = valor.replace(/[^0-9.,]/g, '').slice(0, 7);
+    const sugerido = peajeLuzDesdePotencia(potencia);
+    const sobrescribir = !!sugerido && (peajeLuzAuto || !form.venta_peaje_luz || !peajeLuzCompatible(form.venta_peaje_luz, potencia));
+    setForm({ ...form, venta_potencia_luz: potencia, ...(sobrescribir ? { venta_peaje_luz: sugerido } : {}) });
+    if (sobrescribir) setPeajeLuzAuto(true);
+  };
+
+  // La provincia se completa sola con el código postal (si el asesor la escribió a mano, no se pisa)
+  const cambiarCodigoPostal = (valor) => {
+    const cp = valor.replace(/\D/g, '').slice(0, 5);
+    const detectada = provinciaDesdeCp(cp);
+    const sobrescribir = provinciaAuto || !form.venta_provincia;
+    setForm({ ...form, venta_codigo_postal: cp, ...(sobrescribir && detectada ? { venta_provincia: detectada } : {}) });
+    if (sobrescribir && detectada) setProvinciaAuto(true);
+  };
+
   // Los campos se editan sobre los datos del titular existente o sobre el formulario del nuevo
   const formActual = titular ? edicion : nuevoTitular;
   const setFormActual = titular ? setEdicion : setNuevoTitular;
@@ -102,6 +162,10 @@ export default function Ventas() {
       return;
     }
     if (key === 'titular_banco') setBancoAuto(false);
+    if (key === 'titular_fecha_nacimiento') {
+      setFormActual({ ...formActual, titular_fecha_nacimiento: valor, titular_edad: calcularEdad(valor) });
+      return;
+    }
     setFormActual({ ...formActual, [key]: valor });
   };
 
@@ -112,68 +176,46 @@ export default function Ventas() {
     (!!titular.titular_tipo_documento && nuevoTitular.titular_tipo_documento !== titular.titular_tipo_documento)
   );
 
-  const guardarCambiosTitular = async () => {
-    const tipo = nuevoTitular.titular_tipo_documento;
-    await axios.put(`http://localhost:3000/api/titulares/${titular.titular_id}`, { titular_tipo_documento: tipo, ...edicion }, { headers });
-    setTitular({ ...titular, ...edicion, titular_tipo_documento: tipo });
-  };
-
-  const handleActualizarTitular = async () => {
-    try { await guardarCambiosTitular(); setMsg('✅ Datos del titular actualizados'); }
-    catch (err) { setMsg(`❌ ${err.response?.data?.mensaje || 'No se pudieron actualizar los datos del titular'}`); }
-  };
-
-  const registrarTitular = async () => {
-    if (!documentoNormalizado) return setMsg('❌ Escribe el número de identidad del titular');
-    try {
-      const res = await axios.post('http://localhost:3000/api/titulares', { ...nuevoTitular, titular_dni: documentoNormalizado }, { headers });
-      setTitular({ ...nuevoTitular, titular_dni: documentoNormalizado, titular_id: res.data.id });
-      setRecienRegistrado(true);
-      setEdicion(camposDe(nuevoTitular));
-      setMsg('✅ Titular registrado correctamente');
-    } catch (err) { setMsg(`❌ ${err.response?.data?.mensaje || 'Error al registrar titular'}`); }
-  };
-
-  const agregarArchivos = (lista) => {
-    const nuevos = [];
-    let rechazados = 0;
-    Array.from(lista).forEach(f => {
-      if (f.size > MAX_MB * 1024 * 1024) { rechazados++; return; }
-      nuevos.push({ id: `${Date.now()}-${Math.random()}`, file: f, tipo: 'OTRO' });
-    });
-    if (nuevos.length) setArchivos(prev => [...prev, ...nuevos]);
-    if (rechazados) setMsg(`❌ ${rechazados} archivo(s) superan los ${MAX_MB} MB y no se agregaron`);
-  };
-
-  const handleDrop = (e) => { e.preventDefault(); setDragging(false); agregarArchivos(e.dataTransfer.files); };
-  const cambiarTipo = (id, tipo) => setArchivos(prev => prev.map(a => a.id === id ? { ...a, tipo } : a));
-  const quitarArchivo = (id) => setArchivos(prev => prev.filter(a => a.id !== id));
-
   const handleGuardar = async () => {
-    if (!titular) return setMsg('❌ Primero busca o registra un titular');
-    setGuardando(true); setMsg('');
-    if (hayCambios) {
-      try { await guardarCambiosTitular(); }
-      catch (err) {
-        setGuardando(false);
-        return setMsg(`❌ No se pudieron guardar los cambios del titular: ${err.response?.data?.mensaje || 'sin conexión con el servidor'}`);
-      }
+    if (documentoNormalizado.length < 5) return setMsg('❌ Escribe el número de identidad del titular');
+    if (!form.venta_servicio) return setMsg('❌ Selecciona qué contrata el cliente: Luz, Gas o Luz y Gas');
+    if (!form.venta_campana_id) return setMsg('❌ Selecciona la campaña');
+    if (usaLuz && !normalizarCups(form.venta_cups_luz)) return setMsg('❌ Escribe el CUPS de luz');
+    if (usaLuz && !(Number(String(form.venta_potencia_luz).replace(',', '.')) > 0)) return setMsg('❌ Escribe la potencia de luz en kW');
+    if (usaLuz && !form.venta_peaje_luz) return setMsg('❌ Selecciona el peaje de luz');
+    if (usaLuz && !peajeLuzCompatible(form.venta_peaje_luz, form.venta_potencia_luz)) {
+      return setMsg(`❌ El peaje ${form.venta_peaje_luz} no corresponde a ${form.venta_potencia_luz} kW (2.0TD hasta 15 kW; 3.0TD por encima)`);
     }
+    const textoCupsProtegido = (tipo, venta) => (venta.libre_desde
+      ? `❌ El CUPS de ${tipo} está en periodo de clawback (venta VT-${venta.venta_id}) hasta el ${fechaCorta(venta.libre_desde)}`
+      : `❌ El CUPS de ${tipo} ya está cargado en la venta VT-${venta.venta_id}`);
+    if (usaLuz && cupsProtegido.luz) return setMsg(textoCupsProtegido('luz', cupsProtegido.luz));
+    if (usaGas && cupsProtegido.gas) return setMsg(textoCupsProtegido('gas', cupsProtegido.gas));
+    if (usaGas && !normalizarCups(form.venta_cups_gas)) return setMsg('❌ Escribe el CUPS de gas');
+    if (usaGas && !form.venta_peaje_gas) return setMsg('❌ Selecciona el peaje de acceso de gas');
+    if (!form.venta_direccion.trim()) return setMsg('❌ Escribe la dirección del suministro');
+    if (!/^\d{5}$/.test(form.venta_codigo_postal)) return setMsg('❌ El código postal debe tener 5 dígitos');
+    if (!form.venta_localidad.trim() || !form.venta_provincia.trim()) return setMsg('❌ Completa la localidad y la provincia');
+    if (!titular && (!nuevoTitular.titular_nombres.trim() || !nuevoTitular.titular_apellidos.trim())) {
+      return setMsg('❌ Completa los nombres y apellidos del titular');
+    }
+    setGuardando(true); setMsg('');
     try {
-      // Venta y archivos viajan en una sola petición: si algo falla, no se guarda nada
-      const formData = new FormData();
-      Object.entries({ ...form, venta_titular_id: titular.titular_id })
-        .forEach(([k, v]) => formData.append(k, v ?? ''));
-      archivos.forEach(a => formData.append('archivos', a.file));
-      formData.append('documento_tipos', JSON.stringify(archivos.map(a => a.tipo)));
+      // Datos del titular tal como se ven en pantalla: quedan en la venta y, si hubo cambios,
+      // se aplican a la ficha del cliente cuando el Back acepte la venta
+      await axios.post('http://localhost:3000/api/ventas', {
+        ...form,
+        venta_titular_id: titular ? titular.titular_id : '',
+        venta_titular_datos: JSON.stringify(
+          titular
+            ? { titular_tipo_documento: nuevoTitular.titular_tipo_documento, ...edicion }
+            : { ...nuevoTitular, titular_dni: documentoNormalizado }
+        ),
+      }, { headers });
 
-      await axios.post('http://localhost:3000/api/ventas', formData, {
-        headers: { ...headers, 'Content-Type': 'multipart/form-data' }
-      });
-
-      setMsg('✅ Venta enviada. Quedó pendiente de revisión del Back' + (archivos.length > 0 ? ` con ${archivos.length} archivo(s)` : ''));
-      setTitular(null); setNuevoTitular(TITULAR_VACIO); setBancoAuto(false); setArchivos([]);
-      setForm({ venta_fecha: '', venta_campana_id: '', venta_tarifa_id: '', venta_metodo_confirmacion: 'LLAMADA', venta_codigo_sms: '', venta_estado: 'PDT FIRMA', venta_observacion: '' });
+      setMsg('✅ Venta enviada. Quedó pendiente de revisión del Back');
+      setTitular(null); setNuevoTitular(TITULAR_VACIO); setBancoAuto(false); setProvinciaAuto(false); setPeajeLuzAuto(false); setCupsProtegido({ luz: null, gas: null });
+      setForm(FORM_VACIO);
     } catch (err) {
       setMsg(`❌ No se guardó la venta: ${err.response?.data?.mensaje || 'no hay conexión con el servidor'}. Revisa los datos y vuelve a intentarlo.`);
     }
@@ -189,8 +231,8 @@ export default function Ventas() {
       <div className="bg-white rounded-xl shadow p-5 mb-5">
         <h3 className="font-semibold text-gray-700 mb-3">Datos del Titular</h3>
 
-        <div className="grid grid-cols-3 gap-3 mb-2">
-          <div>
+        <div className="grid grid-cols-12 gap-3 mb-2">
+          <div className="col-span-12 md:col-span-3">
             <label className="text-xs text-gray-500">Tipo de documento</label>
             <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
               value={nuevoTitular.titular_tipo_documento}
@@ -198,7 +240,7 @@ export default function Ventas() {
               {TIPOS_DOCUMENTO.map(t => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
-          <div className="col-span-2">
+          <div className="col-span-12 md:col-span-4">
             <label className="text-xs text-gray-500">Número de identidad</label>
             <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" maxLength={20}
               placeholder={nuevoTitular.titular_tipo_documento === 'PASAPORTE' ? 'Número de pasaporte' : 'Ej: 12345678Z'}
@@ -212,12 +254,12 @@ export default function Ventas() {
             <p className="text-gray-400">Buscando titular...</p>
           ) : titular ? (
             <p className="text-green-700 bg-green-50 rounded-lg px-3 py-2">
-              {recienRegistrado
-                ? `✓ Titular registrado (ID ${titular.titular_id}).`
-                : `✓ Titular existente (ID ${titular.titular_id}): se cargaron sus datos. Puedes editarlos.`}
+              ✓ Titular existente (ID {titular.titular_id}): se cargaron sus datos. Puedes editarlos.
             </p>
           ) : documentoNormalizado.length >= 5 ? (
-            <p className="text-gray-500">Titular nuevo: completa los datos y regístralo.</p>
+            <p className="text-gray-600 bg-gray-50 rounded-lg px-3 py-2">
+              Cliente nuevo: completa sus datos. Se registrará cuando el Back acepte la venta.
+            </p>
           ) : null}
           {letraAuto && (
             <p className="text-green-600 mt-1">Letra de control agregada automáticamente</p>
@@ -227,21 +269,23 @@ export default function Ventas() {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-12 gap-3">
           {[
-            ['titular_nombres','Nombres'],['titular_apellidos','Apellidos'],
-            ['titular_nacionalidad','Nacionalidad'],['titular_telefono_fijo','Teléfono Fijo'],
-            ['titular_telefono_movil','Teléfono Móvil'],
-            ['titular_iban','IBAN'],['titular_banco','Banco'],
-            ['titular_correo','Correo'],
-            ['titular_fecha_nacimiento','Fecha Nacimiento'],['titular_edad','Edad']
-          ].map(([key, label]) => {
+            ['titular_nombres','Nombres','col-span-12 md:col-span-6'],['titular_apellidos','Apellidos','col-span-12 md:col-span-6'],
+            ['titular_nacionalidad','Nacionalidad','col-span-12 md:col-span-4'],['titular_telefono_fijo','Teléfono Fijo','col-span-12 md:col-span-4'],
+            ['titular_telefono_movil','Teléfono Móvil','col-span-12 md:col-span-4'],
+            ['titular_iban','IBAN','col-span-12 md:col-span-7'],['titular_banco','Banco','col-span-12 md:col-span-5'],
+            ['titular_correo','Correo','col-span-12 md:col-span-6'],
+            ['titular_fecha_nacimiento','Fecha Nacimiento','col-span-12 md:col-span-4'],['titular_edad','Edad','col-span-12 md:col-span-2']
+          ].map(([key, label, ancho]) => {
             const valor = formActual[key] ?? '';
             return (
-              <div key={key}>
+              <div key={key} className={ancho}>
                 <label className="text-xs text-gray-500">{label}</label>
-                <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-600"
                   type={key === 'titular_fecha_nacimiento' ? 'date' : 'text'}
+                  disabled={key === 'titular_edad' && !!formActual.titular_fecha_nacimiento}
+                  title={key === 'titular_edad' && formActual.titular_fecha_nacimiento ? 'Se calcula con la fecha de nacimiento' : undefined}
                   value={key === 'titular_fecha_nacimiento' ? String(valor).slice(0, 10) : valor}
                   onChange={(e) => cambiarCampoTitular(key, e.target.value)} />
                 {key === 'titular_banco' && bancoAuto && (
@@ -259,33 +303,26 @@ export default function Ventas() {
         </div>
 
         {hayCambios && (
-          <div className="mt-4 flex items-center gap-3">
-            <button onClick={handleActualizarTitular}
-              className="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-lg text-sm font-medium transition">
-              Guardar cambios del titular
-            </button>
-            <p className="text-xs text-amber-600">Modificaste datos del titular. También se guardarán al enviar la venta.</p>
-          </div>
+          <p className="mt-4 text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
+            Modificaste datos del titular. Se guardarán en su ficha cuando el Back acepte la venta.
+          </p>
         )}
 
-        {!titular && (
-          <button onClick={registrarTitular}
-            className="mt-4 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-sm font-medium transition">
-            Registrar Titular
-          </button>
-        )}
       </div>
 
       {/* Datos de Venta */}
       <div className="bg-white rounded-xl shadow p-5 mb-5">
         <h3 className="font-semibold text-gray-700 mb-3">Datos de Venta</h3>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs text-gray-500">Fecha de venta</label>
-            <input type="date" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-              value={form.venta_fecha} onChange={(e) => setForm({ ...form, venta_fecha: e.target.value })} />
+        <div className="grid grid-cols-12 gap-3">
+          <div className="col-span-12 md:col-span-4">
+            <label className="text-xs text-gray-500">Servicio contratado</label>
+            <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              value={form.venta_servicio} onChange={(e) => setForm({ ...form, venta_servicio: e.target.value })}>
+              <option value="">Seleccionar servicio</option>
+              {SERVICIOS.map(sv => <option key={sv} value={sv}>{sv}</option>)}
+            </select>
           </div>
-          <div>
+          <div className="col-span-12 md:col-span-4">
             <label className="text-xs text-gray-500">Campaña</label>
             <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
               value={form.venta_campana_id} onChange={(e) => setForm({ ...form, venta_campana_id: e.target.value })}>
@@ -293,7 +330,7 @@ export default function Ventas() {
               {campanas.map(c => <option key={c.campana_id} value={c.campana_id}>{c.campana_nombre}</option>)}
             </select>
           </div>
-          <div>
+          <div className="col-span-12 md:col-span-4">
             <label className="text-xs text-gray-500">Tarifa</label>
             <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
               value={form.venta_tarifa_id} onChange={(e) => setForm({ ...form, venta_tarifa_id: e.target.value })}>
@@ -301,80 +338,96 @@ export default function Ventas() {
               {tarifas.map(t => <option key={t.tarifa_id} value={t.tarifa_id}>{t.tarifa_nombre}</option>)}
             </select>
           </div>
-          <div>
-            <label className="text-xs text-gray-500">Método de confirmación</label>
-            <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-              value={form.venta_metodo_confirmacion} onChange={(e) => setForm({ ...form, venta_metodo_confirmacion: e.target.value })}>
-              {['SMS','EMAIL','LLAMADA','PRESENCIAL'].map(m => <option key={m}>{m}</option>)}
-            </select>
-          </div>
-          {form.venta_metodo_confirmacion === 'SMS' && (
-            <div>
-              <label className="text-xs text-gray-500">Código SMS</label>
-              <div className="flex gap-2">
-                <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-50"
-                  value={form.venta_codigo_sms} readOnly />
-                <button type="button"
-                  onClick={() => setForm({ ...form, venta_codigo_sms: 'SMS-' + Math.floor(1000 + Math.random() * 9000) })}
-                  className="bg-blue-600 text-white px-3 py-2 rounded-lg text-sm hover:bg-blue-700 whitespace-nowrap">
-                  Generar
-                </button>
+        </div>
+      </div>
+
+      {/* Datos del suministro */}
+      <div className="bg-white rounded-xl shadow p-5 mb-5">
+        <h3 className="font-semibold text-gray-700 mb-3">Datos del suministro</h3>
+        {!form.venta_servicio ? (
+          <p className="text-xs text-gray-500 mb-3">Selecciona el servicio contratado para pedir los CUPS.</p>
+        ) : null}
+        <div className="grid grid-cols-12 gap-3">
+          {usaLuz && (
+            <div className="col-span-12 grid grid-cols-12 gap-3">
+              <div className="col-span-12 md:col-span-5">
+                <label className="text-xs text-gray-500">CUPS de luz</label>
+                <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono" maxLength={22}
+                  placeholder="ES0000000000000000AA"
+                  value={form.venta_cups_luz}
+                  onChange={(e) => setForm({ ...form, venta_cups_luz: normalizarCups(e.target.value) })} />
+                {cupsEstado(form.venta_cups_luz) === true && <p className="text-xs text-green-600 mt-1">✓ CUPS válido</p>}
+                {cupsEstado(form.venta_cups_luz) === false && <p className="text-xs text-red-600 mt-1">⚠ CUPS no válido, revísalo</p>}
+                <AvisoCups venta={cupsProtegido.luz} />
+              </div>
+              <div className="col-span-6 md:col-span-2">
+                <label className="text-xs text-gray-500">Potencia (kW)</label>
+                <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" inputMode="decimal"
+                  placeholder="4.6"
+                  value={form.venta_potencia_luz}
+                  onChange={(e) => cambiarPotencia(e.target.value)} />
+              </div>
+              <div className="col-span-6 md:col-span-2">
+                <label className="text-xs text-gray-500">Peaje de luz</label>
+                <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  value={form.venta_peaje_luz}
+                  onChange={(e) => { setPeajeLuzAuto(false); setForm({ ...form, venta_peaje_luz: e.target.value }); }}>
+                  <option value="">Elegir</option>
+                  {PEAJES_LUZ.map(pj => <option key={pj} value={pj}>{pj}</option>)}
+                </select>
+                {peajeLuzAuto && <p className="text-xs text-green-600 mt-1">Automático</p>}
               </div>
             </div>
           )}
-          <div className="col-span-2">
-            <label className="text-xs text-gray-500">Estado</label>
-            <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-              value={form.venta_estado} onChange={(e) => setForm({ ...form, venta_estado: e.target.value })}>
-              {estadosVenta.map(e => <option key={e}>{e}</option>)}
-            </select>
-          </div>
-          <div className="col-span-2">
-            <label className="text-xs text-gray-500">Observación</label>
-            <textarea className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" rows={3}
-              value={form.venta_observacion} onChange={(e) => setForm({ ...form, venta_observacion: e.target.value })} />
-          </div>
-        </div>
-      </div>
-
-      {/* Documentación */}
-      <div className="bg-white rounded-xl shadow p-5 mb-5">
-        <h3 className="font-semibold text-gray-700 mb-1">Documentación (opcional)</h3>
-        <p className="text-xs text-gray-400 mb-3">Los archivos se envían junto con la venta (máx. {MAX_MB} MB cada uno).</p>
-        <div onDrop={handleDrop}
-          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          className={`border-2 border-dashed rounded-xl p-8 text-center transition ${dragging ? 'border-green-400 bg-green-50' : 'border-gray-300 bg-gray-50'}`}>
-          <p className="text-gray-400 text-sm mb-3">Arrastra archivos aquí o</p>
-          <label className="bg-gray-700 text-white px-4 py-2 rounded-lg text-sm cursor-pointer hover:bg-gray-800 inline-block">
-            Seleccionar archivos
-            <input type="file" multiple className="hidden"
-              onChange={(e) => { agregarArchivos(e.target.files); e.target.value = ''; }} />
-          </label>
-        </div>
-
-        {archivos.length > 0 && (
-          <div className="mt-4 space-y-2">
-            {archivos.map(a => (
-              <div key={a.id} className="flex items-center gap-3 border border-gray-200 rounded-lg px-3 py-2">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-gray-800 truncate">{a.file.name}</p>
-                  <p className="text-xs text-gray-400">{(a.file.size / 1024).toFixed(1)} KB</p>
-                </div>
-                <select className="border border-gray-300 rounded-lg px-2 py-1 text-xs"
-                  value={a.tipo} onChange={(e) => cambiarTipo(a.id, e.target.value)}>
-                  {tiposDocumento.map(t => <option key={t}>{t}</option>)}
-                </select>
-                <button type="button" onClick={() => quitarArchivo(a.id)}
-                  className="text-gray-400 hover:text-red-500 text-lg font-bold" title="Quitar">✕</button>
+          {usaGas && (
+            <div className="col-span-12 grid grid-cols-12 gap-3">
+              <div className="col-span-12 md:col-span-5">
+                <label className="text-xs text-gray-500">CUPS de gas</label>
+                <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono" maxLength={22}
+                  placeholder="ES0000000000000000AA"
+                  value={form.venta_cups_gas}
+                  onChange={(e) => setForm({ ...form, venta_cups_gas: normalizarCups(e.target.value) })} />
+                {cupsEstado(form.venta_cups_gas) === true && <p className="text-xs text-green-600 mt-1">✓ CUPS válido</p>}
+                {cupsEstado(form.venta_cups_gas) === false && <p className="text-xs text-red-600 mt-1">⚠ CUPS no válido, revísalo</p>}
+                <AvisoCups venta={cupsProtegido.gas} />
               </div>
-            ))}
+              <div className="col-span-6 md:col-span-2">
+                <label className="text-xs text-gray-500">Peaje de gas</label>
+                <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  value={form.venta_peaje_gas} onChange={(e) => setForm({ ...form, venta_peaje_gas: e.target.value })}>
+                  <option value="">Elegir</option>
+                  {PEAJES_GAS.map(pj => <option key={pj} value={pj}>{pj}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+          <div className="col-span-12">
+            <label className="text-xs text-gray-500">Dirección</label>
+            <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" maxLength={255}
+              value={form.venta_direccion} onChange={(e) => setForm({ ...form, venta_direccion: e.target.value })} />
           </div>
-        )}
+          <div className="col-span-12 md:col-span-2">
+            <label className="text-xs text-gray-500">Código postal</label>
+            <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" inputMode="numeric" maxLength={5}
+              value={form.venta_codigo_postal} onChange={(e) => cambiarCodigoPostal(e.target.value)} />
+          </div>
+          <div className="col-span-12 md:col-span-5">
+            <label className="text-xs text-gray-500">Localidad</label>
+            <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" maxLength={100}
+              value={form.venta_localidad} onChange={(e) => setForm({ ...form, venta_localidad: e.target.value })} />
+          </div>
+          <div className="col-span-12 md:col-span-5">
+            <label className="text-xs text-gray-500">Provincia</label>
+            <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" maxLength={100}
+              value={form.venta_provincia}
+              onChange={(e) => { setProvinciaAuto(false); setForm({ ...form, venta_provincia: e.target.value }); }} />
+            {provinciaAuto && <p className="text-xs text-green-600 mt-1">Detectada por el código postal</p>}
+          </div>
+        </div>
       </div>
 
       <button onClick={handleGuardar} disabled={guardando}
-        className="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg text-sm font-medium transition">
+        className="bg-brand-600 hover:bg-brand-700 text-white px-6 py-2 rounded-lg text-sm font-medium transition">
         {guardando ? 'Guardando...' : 'Guardar Venta'}
       </button>
     </Layout>

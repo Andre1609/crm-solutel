@@ -129,7 +129,7 @@ export default function Usuarios() {
             </select>
           </div>
         </div>
-        <button onClick={handleCrear} className="mt-4 bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-lg text-sm">Crear Personal</button>
+        <button onClick={handleCrear} className="mt-4 bg-brand-600 hover:bg-brand-700 text-white px-5 py-2 rounded-lg text-sm">Crear Personal</button>
       </div>
 
       <div className="flex gap-2 mb-4 flex-wrap">
@@ -218,7 +218,7 @@ export default function Usuarios() {
                 else p = pagina - 2 + i;
                 return (
                   <button key={p} onClick={() => setPagina(p)}
-                    className={`px-3 py-1 rounded text-xs border ${pagina === p ? 'bg-green-600 text-white border-green-600' : 'border-gray-300 hover:bg-gray-50'}`}>
+                    className={`px-3 py-1 rounded text-xs border ${pagina === p ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-300 hover:bg-gray-50'}`}>
                     {p}
                   </button>
                 );
@@ -266,7 +266,7 @@ export default function Usuarios() {
                   </div>
                 </div>
                 <div className="flex gap-3 mt-6">
-                  <button onClick={() => setEditando(true)} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium">Editar datos</button>
+                  <button onClick={() => setEditando(true)} className="flex-1 bg-brand-600 hover:bg-brand-700 text-white py-2 rounded-lg text-sm font-medium">Editar datos</button>
                   {seleccionado.personal_rol_id !== 1 && (
                     <button onClick={() => setConfirmEliminar(true)} className="flex-1 bg-red-500 hover:bg-red-600 text-white py-2 rounded-lg text-sm font-medium">Eliminar personal</button>
                   )}
@@ -309,7 +309,7 @@ export default function Usuarios() {
                 </div>
                 <div className="flex gap-3 mt-6">
                   <button onClick={() => setEditando(false)} className="flex-1 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm">Cancelar</button>
-                  <button onClick={handleEditar} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium">Guardar cambios</button>
+                  <button onClick={handleEditar} className="flex-1 bg-brand-600 hover:bg-brand-700 text-white py-2 rounded-lg text-sm font-medium">Guardar cambios</button>
                 </div>
               </>
             )}

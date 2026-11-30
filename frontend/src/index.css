@@ -1,1 +1,24 @@
 @import "tailwindcss";
+
+/* Colores de la marca Solutel (tomados del logo) */
+@theme {
+  --color-brand-50: #f0f7fb;
+  --color-brand-100: #e3eef5;
+  --color-brand-200: #bcdfef;
+  --color-brand-300: #8fbed8;
+  --color-brand-400: #3aa0d2;
+  --color-brand-500: #2a8cc6;
+  --color-brand-600: #2873a8;
+  --color-brand-700: #104e85;
+  --color-brand-800: #0c3b66;
+  --color-brand-900: #082a4a;
+}
+
+/* Al escribir en un campo, el borde toma el azul de la marca */
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--color-brand-300);
+  outline-offset: 0;
+  border-color: var(--color-brand-500);
+}

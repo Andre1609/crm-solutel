@@ -3,6 +3,8 @@ import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
 import ArchivosVenta from '../components/ArchivosVenta';
+import { filasSuministro } from '../utils/suministro';
+import { filasCliente } from '../utils/cliente';
 import { useNavigate } from 'react-router-dom';
 
 const estadoColores = {
@@ -342,7 +344,7 @@ export default function Auditoria() {
                 else p = pagina - 2 + i;
                 return (
                   <button key={p} onClick={() => setPagina(p)}
-                    className={`px-3 py-1 rounded text-xs border ${pagina === p ? 'bg-green-600 text-white border-green-600' : 'border-gray-300 hover:bg-gray-50'}`}>
+                    className={`px-3 py-1 rounded text-xs border ${pagina === p ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-300 hover:bg-gray-50'}`}>
                     {p}
                   </button>
                 );
@@ -382,7 +384,8 @@ export default function Auditoria() {
                     </div>
                     <p className="font-bold text-gray-800">{seleccionada.titular}</p>
                   </div>
-                  {[['DNI', seleccionada.titular_dni],['Agente comercial', seleccionada.asesor],['Campaña', seleccionada.campana||'-'],['Tarifa', seleccionada.tarifa||'-'],['Equipo', seleccionada.equipo||'-'],
+                  {[['DNI', seleccionada.titular_dni],...filasCliente(seleccionada),['Agente comercial', seleccionada.asesor],['Servicio', seleccionada.venta_servicio||'-'],['Campaña', seleccionada.campana||'-'],['Tarifa', seleccionada.tarifa||'-'],['Equipo', seleccionada.equipo||'-'],
+                    ...filasSuministro(seleccionada),
                     ...(seleccionada.fecha_activacion ? [['Fecha de activación', fmtDia(seleccionada.fecha_activacion)]] : []),
                     ...(seleccionada.fecha_baja ? [['Fecha de baja', fmtDia(seleccionada.fecha_baja)]] : [])].map(([label, valor]) => (
                     <div key={label} className="flex justify-between text-sm py-1.5 border-b border-gray-100 last:border-0">
@@ -455,7 +458,7 @@ export default function Auditoria() {
                     {estadosVenta.map(e => <option key={e} value={e}>{e}</option>)}
                   </select>
                   <button onClick={handleGuardarEstado} disabled={guardando}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-lg text-sm font-medium transition">
+                    className="w-full bg-brand-600 hover:bg-brand-700 text-white py-2.5 rounded-lg text-sm font-medium transition">
                     {guardando ? 'Guardando...' : '✓ Guardar estado'}
                   </button>
                 </div>

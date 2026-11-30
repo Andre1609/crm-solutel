@@ -3,9 +3,17 @@ import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
 import ArchivosVenta from '../components/ArchivosVenta';
+import { filasSuministro } from '../utils/suministro';
+import { filasCliente } from '../utils/cliente';
 
 const CADA_MS = 30000; // busca cargas nuevas cada 30 segundos
 
+const ETIQUETAS_CAMPOS = {
+  titular_tipo_documento: 'Tipo de documento', titular_nombres: 'Nombres', titular_apellidos: 'Apellidos',
+  titular_nacionalidad: 'Nacionalidad', titular_fecha_nacimiento: 'Fecha de nacimiento', titular_edad: 'Edad',
+  titular_telefono_fijo: 'Teléfono fijo', titular_telefono_movil: 'Teléfono móvil', titular_correo: 'Correo',
+  titular_banco: 'Banco', titular_iban: 'IBAN',
+};
 const iniciales = (nombre = '') => nombre.split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('').toUpperCase();
 const fmtDia = (d) => d ? new Date(`${d}T00:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
 const fmtHora = (f) => new Date(f).toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -66,7 +74,10 @@ export default function Cargas() {
   };
 
   const handleCargada = () => {
-    if (!window.confirm('¿Confirmas que la información y los archivos están correctos? La venta pasará al historial.')) return;
+    const aviso = seleccionada.titular_nuevo
+      ? ' Se registrará al cliente nuevo.'
+      : seleccionada.titular_cambios ? ' Los cambios en los datos del cliente se guardarán en su ficha.' : '';
+    if (!window.confirm(`¿Confirmas que la información y los archivos están correctos? La venta pasará al historial.${aviso}`)) return;
     revisar('CARGAR');
   };
 
@@ -98,7 +109,7 @@ export default function Cargas() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {cargas.map(v => (
             <button key={v.venta_id} onClick={() => abrir(v)}
-              className="text-left bg-white rounded-xl shadow hover:shadow-md border border-transparent hover:border-green-300 transition p-4 flex flex-col gap-3">
+              className="text-left bg-white rounded-xl shadow hover:shadow-md border border-transparent hover:border-brand-300 transition p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-gray-400">VT-{v.venta_id}</span>
                 <span className="text-xs font-medium bg-yellow-50 text-yellow-700 border border-yellow-200 rounded-full px-2 py-0.5">⏳ Por revisar</span>
@@ -144,25 +155,58 @@ export default function Cargas() {
                 </div>
                 {[
                   ['DNI', seleccionada.titular_dni],
+                  // Un cliente nuevo ya muestra todos sus datos en la caja azul de abajo
+                  ...(seleccionada.titular_nuevo ? [] : filasCliente(seleccionada)),
                   ['Agente comercial', seleccionada.asesor],
                   ['Equipo', seleccionada.equipo || '-'],
+                  ['Servicio', seleccionada.venta_servicio || '-'],
                   ['Campaña', seleccionada.campana || '-'],
                   ['Tarifa', seleccionada.tarifa || '-'],
-                  ['Fecha de venta', fmtDia(seleccionada.fecha_venta)],
-                  ['Método de confirmación', seleccionada.venta_metodo_confirmacion || '-'],
-                  ['Código SMS', seleccionada.venta_codigo_sms || '-'],
-                  ['Estado inicial', seleccionada.venta_estado],
+                  ['Fecha de venta (automática)', fmtDia(seleccionada.fecha_venta)],
+                  ...filasSuministro(seleccionada),
                 ].map(([label, valor]) => (
                   <div key={label} className="flex justify-between border-b border-gray-200 py-1.5 text-sm last:border-0">
                     <span className="text-gray-500">{label}</span>
                     <span className="font-medium text-gray-800 text-right">{valor}</span>
                   </div>
                 ))}
-                <div className="mt-3">
-                  <p className="text-xs text-gray-400 mb-1">Observación</p>
-                  <p className="text-sm text-gray-700 whitespace-pre-wrap break-words">{seleccionada.venta_observacion || 'Sin observación'}</p>
-                </div>
+                {seleccionada.venta_observacion && (
+                  <div className="mt-3">
+                    <p className="text-xs text-gray-400 mb-1">Observación</p>
+                    <p className="text-sm text-gray-700 whitespace-pre-wrap break-words">{seleccionada.venta_observacion}</p>
+                  </div>
+                )}
               </div>
+
+              {seleccionada.titular_nuevo && seleccionada.titular_datos && (
+                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+                  <p className="text-sm font-semibold text-blue-800 mb-1">Cliente nuevo</p>
+                  <p className="text-xs text-blue-700 mb-3">Todavía no está registrado. Revisa sus datos: se registrará solo si aceptas la venta.</p>
+                  {Object.entries(ETIQUETAS_CAMPOS).map(([campo, etiqueta]) => (
+                    <div key={campo} className="flex justify-between gap-3 border-b border-blue-100 py-1 text-sm last:border-0">
+                      <span className="text-gray-600">{etiqueta}</span>
+                      <span className="font-medium text-gray-800 text-right break-all">{seleccionada.titular_datos[campo] || '-'}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {seleccionada.titular_cambios && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                  <p className="text-sm font-semibold text-amber-800 mb-1">Cambios en los datos del cliente</p>
+                  <p className="text-xs text-amber-700 mb-3">El asesor modificó estos datos. Se guardarán en la ficha del cliente solo si aceptas la venta.</p>
+                  <div className="space-y-1">
+                    {Object.entries(seleccionada.titular_cambios).map(([campo, v]) => (
+                      <div key={campo} className="flex flex-wrap items-center gap-x-2 text-sm">
+                        <span className="text-gray-600 w-40 shrink-0">{ETIQUETAS_CAMPOS[campo] || campo}</span>
+                        <span className="text-gray-400 line-through break-all">{v.antes || '(vacío)'}</span>
+                        <span className="text-gray-400">→</span>
+                        <span className="font-medium text-gray-800 break-all">{v.despues || '(vacío)'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <ArchivosVenta ventaId={seleccionada.venta_id} />
 

@@ -58,7 +58,7 @@ export default function Archivos() {
                 <td className="px-4 py-3 text-gray-500">{new Date(d.documento_subido_en).toLocaleString()}</td>
                 <td className="px-4 py-3 flex gap-2">
                   <button onClick={() => handleAbrir(d.documento_ruta)}
-                    className="bg-blue-600 text-white px-3 py-1 rounded-lg text-xs hover:bg-blue-700">
+                    className="bg-brand-600 text-white px-3 py-1 rounded-lg text-xs hover:bg-brand-700">
                     Abrir
                   </button>
                   <button onClick={() => setConfirmEliminar(d.documento_id)}

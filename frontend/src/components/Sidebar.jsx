@@ -35,17 +35,17 @@ export default function Sidebar() {
   ].filter(l => l.roles.includes(rol));
 
   return (
-    <aside className="w-56 h-full shrink-0 bg-gray-900 text-white flex flex-col">
-      <div className="p-5 border-b border-gray-700 shrink-0">
-        <h1 className="text-xl font-bold text-green-400">CRM Solutel</h1>
+    <aside className="w-56 h-full shrink-0 bg-brand-900 text-white flex flex-col">
+      <div className="p-5 border-b border-brand-800 shrink-0">
+        <h1 className="text-xl font-bold text-brand-200">CRM Solutel</h1>
         <p className="text-xs text-gray-300 mt-1 font-medium">{usuario?.nombre}</p>
         {rol && (
           <div className="flex flex-wrap items-center gap-1 mt-1">
-            <span className={`text-xs inline-block px-2 py-0.5 rounded-full ${rolColores[rol] || 'bg-gray-700 text-gray-300'}`}>
+            <span className={`text-xs inline-block px-2 py-0.5 rounded-full ${rolColores[rol] || 'bg-brand-800 text-brand-100'}`}>
               {rolNombres[rol] || 'Usuario'}
             </span>
             {rol === 4 && usuario?.equipo_nombre && (
-              <span className="text-xs inline-block px-2 py-0.5 rounded-full bg-gray-700 text-gray-200">
+              <span className="text-xs inline-block px-2 py-0.5 rounded-full bg-brand-800 text-brand-100">
                 {usuario.equipo_nombre}
               </span>
             )}
@@ -56,14 +56,14 @@ export default function Sidebar() {
         {links.map((link) => (
           <NavLink key={link.to} to={link.to}
             className={({ isActive }) =>
-              `block px-4 py-2 rounded-lg text-sm transition ${isActive ? 'bg-green-600 text-white' : 'text-gray-300 hover:bg-gray-700'}`
+              `block px-4 py-2 rounded-lg text-sm transition ${isActive ? 'bg-brand-600 text-white' : 'text-brand-100 hover:bg-brand-800'}`
             }>
             {link.label}
           </NavLink>
         ))}
       </nav>
-      <div className="p-4 border-t border-gray-700 shrink-0">
-        <button onClick={handleLogout} className="w-full text-sm text-gray-400 hover:text-white transition">
+      <div className="p-4 border-t border-brand-800 shrink-0">
+        <button onClick={handleLogout} className="w-full text-sm text-brand-300 hover:text-white transition">
           Cerrar sesión
         </button>
       </div>

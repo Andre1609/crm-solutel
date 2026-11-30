@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
 import * as XLSX from 'xlsx';
+import { filasSuministro } from '../utils/suministro';
+import { filasCliente } from '../utils/cliente';
 
 const estadoColores = {
   'ACTIVADO': 'bg-green-100 text-green-700',
@@ -73,7 +75,17 @@ export default function Historial() {
       'Titular': v.titular,
       'DNI': v.titular_dni,
       'Campaña': v.campana || '-',
+      'Servicio': v.venta_servicio || '-',
       'Tarifa': v.tarifa || '-',
+      'CUPS Luz': v.venta_cups_luz || '-',
+      'Potencia Luz (kW)': v.venta_potencia_luz ? Number(v.venta_potencia_luz) : '-',
+      'Peaje Luz': v.venta_peaje_luz || '-',
+      'CUPS Gas': v.venta_cups_gas || '-',
+      'Peaje Gas': v.venta_peaje_gas || '-',
+      'Dirección': v.venta_direccion || '-',
+      'Cód. Postal': v.venta_codigo_postal || '-',
+      'Localidad': v.venta_localidad || '-',
+      'Provincia': v.venta_provincia || '-',
       'Estado': v.venta_estado,
       'Asesor': v.asesor,
       'Equipo': v.equipo || '-',
@@ -83,20 +95,9 @@ export default function Historial() {
       'Observación': v.venta_observacion || '-',
     }));
     const ws = XLSX.utils.json_to_sheet(datos);
-    ws['!cols'] = [
-      { wch: 35 }, 
-      { wch: 15 }, 
-      { wch: 20 }, 
-      { wch: 30 }, 
-      { wch: 25 }, 
-      { wch: 20 }, 
-      { wch: 15 }, 
-      { wch: 12 }, 
-      { wch: 14 }, 
-      { wch: 14 }, 
-      { wch: 210 }, 
-
-    ];
+    // Ancho de cada columna según su título
+    const ANCHOS = { 'Titular': 35, 'DNI': 15, 'Campaña': 20, 'Servicio': 12, 'Tarifa': 30, 'CUPS Luz': 26, 'Potencia Luz (kW)': 16, 'Peaje Luz': 11, 'CUPS Gas': 26, 'Peaje Gas': 11, 'Dirección': 40, 'Cód. Postal': 11, 'Localidad': 20, 'Provincia': 20, 'Estado': 15, 'Asesor': 25, 'Equipo': 12, 'Fecha': 12, 'F. Activación': 14, 'F. Baja': 14, 'Observación': 60 };
+    ws['!cols'] = Object.keys(datos[0] || {}).map(k => ({ wch: ANCHOS[k] || 15 }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Ventas');
     XLSX.writeFile(wb, `historial_ventas_${new Date().toLocaleDateString().replace(/\//g, '-')}.xlsx`);
@@ -142,7 +143,7 @@ export default function Historial() {
           </button>
           <button
             onClick={exportarExcel}
-            className="px-4 py-2 rounded-lg text-sm font-medium bg-green-600 hover:bg-green-700 text-white transition">
+            className="px-4 py-2 rounded-lg text-sm font-medium bg-brand-600 hover:bg-brand-700 text-white transition">
             📥 Exportar Excel
           </button>
         </div>
@@ -247,7 +248,7 @@ export default function Historial() {
                 else p = pagina - 2 + i;
                 return (
                   <button key={p} onClick={() => setPagina(p)}
-                    className={`px-3 py-1 rounded text-xs border ${pagina === p ? 'bg-green-600 text-white border-green-600' : 'border-gray-300 hover:bg-gray-50'}`}>
+                    className={`px-3 py-1 rounded text-xs border ${pagina === p ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-300 hover:bg-gray-50'}`}>
                     {p}
                   </button>
                 );
@@ -268,9 +269,10 @@ export default function Historial() {
               <>
                 <h3 className="text-lg font-bold text-gray-800 mb-4">Detalle de Venta</h3>
                 <div className="space-y-2 text-sm">
-                  {[['Titular', seleccionada.titular],['DNI', seleccionada.titular_dni],['Campaña', seleccionada.campana||'-'],
-                    ['Tarifa', seleccionada.tarifa||'-'],['Asesor', seleccionada.asesor],['Equipo', seleccionada.equipo||'-'],
+                  {[['Titular', seleccionada.titular],['DNI', seleccionada.titular_dni],...filasCliente(seleccionada),['Campaña', seleccionada.campana||'-'],
+                    ['Servicio', seleccionada.venta_servicio||'-'],['Tarifa', seleccionada.tarifa||'-'],['Asesor', seleccionada.asesor],['Equipo', seleccionada.equipo||'-'],
                     ['Fecha', new Date(seleccionada.venta_creado_en).toLocaleDateString()],
+                    ...filasSuministro(seleccionada),
                     ...(seleccionada.fecha_activacion ? [['Fecha de activación', fmtDia(seleccionada.fecha_activacion)]] : []),
                     ...(seleccionada.fecha_baja ? [['Fecha de baja', fmtDia(seleccionada.fecha_baja)]] : [])
                   ].map(([label, valor]) => (
@@ -292,7 +294,7 @@ export default function Historial() {
                 </div>
                 {usuario?.rol_id === 1 && (
                 <div className="flex gap-3 mt-5">
-                  <button onClick={() => setEditando(true)} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium">Editar venta</button>
+                  <button onClick={() => setEditando(true)} className="flex-1 bg-brand-600 hover:bg-brand-700 text-white py-2 rounded-lg text-sm font-medium">Editar venta</button>
                   <button onClick={() => setConfirmEliminar(true)} className="flex-1 bg-red-500 hover:bg-red-600 text-white py-2 rounded-lg text-sm font-medium">Eliminar venta</button>
                 </div>
                 )}
@@ -321,7 +323,7 @@ export default function Historial() {
                 </div>
                 <div className="flex gap-3 mt-5">
                   <button onClick={() => setEditando(false)} className="flex-1 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm">Cancelar</button>
-                  <button onClick={handleEditar} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium">Guardar cambios</button>
+                  <button onClick={handleEditar} className="flex-1 bg-brand-600 hover:bg-brand-700 text-white py-2 rounded-lg text-sm font-medium">Guardar cambios</button>
                 </div>
               </>
             )}

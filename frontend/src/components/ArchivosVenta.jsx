@@ -123,7 +123,7 @@ export default function ArchivosVenta({ ventaId }) {
               </div>
             ))}
             <button onClick={subir} disabled={subiendo}
-              className="w-full bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-2 rounded-lg text-sm font-medium transition">
+              className="w-full bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white py-2 rounded-lg text-sm font-medium transition">
               {subiendo ? 'Subiendo...' : `Subir ${nuevos.length} archivo(s)`}
             </button>
           </div>

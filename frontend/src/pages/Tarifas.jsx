@@ -84,7 +84,7 @@ export default function Tarifas() {
           </div>
         </div>
         <button onClick={handleCrear} disabled={guardando}
-          className="mt-4 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm">
+          className="mt-4 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm">
           {guardando ? 'Creando...' : 'Crear Tarifa'}
         </button>
       </div>
@@ -155,7 +155,7 @@ export default function Tarifas() {
             </div>
             <div className="flex gap-3 mt-6">
               <button onClick={() => setSeleccionada(null)} className="flex-1 border border-gray-300 text-gray-600 py-2 rounded-lg text-sm">Cancelar</button>
-              <button onClick={handleEditar} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium">Guardar cambios</button>
+              <button onClick={handleEditar} className="flex-1 bg-brand-600 hover:bg-brand-700 text-white py-2 rounded-lg text-sm font-medium">Guardar cambios</button>
             </div>
           </div>
         </div>

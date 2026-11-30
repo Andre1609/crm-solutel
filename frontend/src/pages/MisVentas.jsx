@@ -105,6 +105,7 @@ export default function MisVentas() {
                 <th className="px-4 py-3 text-left">Nombre</th>
                 <th className="px-4 py-3 text-left">DNI</th>
                 <th className="px-4 py-3 text-left">Campaña</th>
+                <th className="px-4 py-3 text-left">Servicio</th>
                 <th className="px-4 py-3 text-left">Tarifa</th>
                 <th className="px-4 py-3 text-left">Fecha</th>
                 <th className="px-4 py-3 text-left">F. Activación</th>
@@ -115,9 +116,9 @@ export default function MisVentas() {
             </thead>
             <tbody>
               {cargando ? (
-                <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">Cargando...</td></tr>
+                <tr><td colSpan={10} className="px-4 py-8 text-center text-gray-400">Cargando...</td></tr>
               ) : paginadas.length === 0 ? (
-                <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">No hay ventas para mostrar</td></tr>
+                <tr><td colSpan={10} className="px-4 py-8 text-center text-gray-400">No hay ventas para mostrar</td></tr>
               ) : paginadas.map(v => (
                 <tr key={v.venta_id} className="border-t border-gray-100 hover:bg-gray-50">
                   <td className="px-4 py-3">
@@ -126,6 +127,7 @@ export default function MisVentas() {
                   </td>
                   <td className="px-4 py-3 text-gray-600 text-xs">{v.titular_dni}</td>
                   <td className="px-4 py-3 text-gray-600 text-xs">{v.campana || '-'}</td>
+                  <td className="px-4 py-3 text-gray-600 text-xs whitespace-nowrap">{v.venta_servicio || '-'}</td>
                   <td className="px-4 py-3 text-gray-600 text-xs">{v.tarifa || '-'}</td>
                   <td className="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{fmtFecha(v.venta_creado_en)}</td>
                   <td className="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{fmtDia(v.fecha_activacion)}</td>
