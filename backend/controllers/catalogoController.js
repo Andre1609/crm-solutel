@@ -32,14 +32,25 @@ const datosCatalogo = (req, res, prefijo, etiqueta) => {
 const datosCampana = (req, res) => datosCatalogo(req, res, 'campana', 'campaña');
 const datosTarifa = (req, res) => datosCatalogo(req, res, 'tarifa', 'tarifa');
 
+// Días de clawback: vacío o 0 significa que la campaña no tiene plazo
+const leerClawback = (valor) => {
+  if (valor === undefined) return { omitido: true };
+  if (valor === null || String(valor).trim() === '') return { dias: null };
+  const n = Number(valor);
+  if (!Number.isInteger(n) || n < 0 || n > 3650) return { error: 'Los días de clawback deben ser un número entero entre 0 y 3650' };
+  return { dias: n === 0 ? null : n };
+};
+
 const crearCampana = (req, res) => {
   if (!esJefe(req, res)) return;
   const datos = datosCampana(req, res);
   if (!datos) return;
+  const clawback = leerClawback(req.body.campana_clawback_dias);
+  if (clawback.error) return res.status(400).json({ mensaje: clawback.error });
   db.query('SELECT campana_id FROM campanas WHERE LOWER(campana_nombre) = LOWER(?)', [datos.nombre], (err, rows) => {
     if (err) return res.status(500).json({ mensaje: 'Error al crear la campaña' });
     if (rows.length > 0) return res.status(409).json({ mensaje: 'Ya existe una campaña con ese nombre' });
-    db.query('INSERT INTO campanas (campana_nombre, campana_descripcion) VALUES (?, ?)', [datos.nombre, datos.descripcion], (err2, result) => {
+    db.query('INSERT INTO campanas (campana_nombre, campana_descripcion, campana_clawback_dias) VALUES (?, ?, ?)', [datos.nombre, datos.descripcion, clawback.dias ?? null], (err2, result) => {
       if (err2) return res.status(500).json({ mensaje: 'Error al crear la campaña' });
       res.json({ mensaje: 'Campaña creada', id: result.insertId });
     });
@@ -52,11 +63,15 @@ const editarCampana = (req, res) => {
   if (!datos) return;
   const id = req.params.id;
   const activa = req.body.campana_activa ? 1 : 0;
+  const clawback = leerClawback(req.body.campana_clawback_dias);
+  if (clawback.error) return res.status(400).json({ mensaje: clawback.error });
   db.query('SELECT campana_id FROM campanas WHERE LOWER(campana_nombre) = LOWER(?) AND campana_id <> ?', [datos.nombre, id], (err, rows) => {
     if (err) return res.status(500).json({ mensaje: 'Error al editar la campaña' });
     if (rows.length > 0) return res.status(409).json({ mensaje: 'Ya existe otra campaña con ese nombre' });
-    db.query('UPDATE campanas SET campana_nombre = ?, campana_descripcion = ?, campana_activa = ? WHERE campana_id = ?',
-      [datos.nombre, datos.descripcion, activa, id],
+    // Si no llega el campo de clawback, se conserva el que tenía la campaña
+    const conClawback = !clawback.omitido;
+    db.query(`UPDATE campanas SET campana_nombre = ?, campana_descripcion = ?, campana_activa = ?${conClawback ? ', campana_clawback_dias = ?' : ''} WHERE campana_id = ?`,
+      conClawback ? [datos.nombre, datos.descripcion, activa, clawback.dias, id] : [datos.nombre, datos.descripcion, activa, id],
       (err2, result) => {
         if (err2) return res.status(500).json({ mensaje: 'Error al editar la campaña' });
         if (result.affectedRows === 0) return res.status(404).json({ mensaje: 'Campaña no encontrada' });

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { obtenerVentas, obtenerEstadisticas, crearVenta, editarVenta, eliminarVenta, obtenerComentarios, crearComentario, marcarComentariosLeidos, obtenerCargas, obtenerDocumentosVenta, subirDocumentosVenta, descargarDocumento, revisarCarga } = require('../controllers/ventasController');
+const { obtenerVentas, obtenerEstadisticas, crearVenta, editarVenta, eliminarVenta, obtenerComentarios, crearComentario, marcarComentariosLeidos, obtenerCargas, verificarCups, obtenerDocumentosVenta, subirDocumentosVenta, descargarDocumento, revisarCarga } = require('../controllers/ventasController');
 const { verificarToken } = require('../middleware/auth');
 const { uploadVenta } = require('../controllers/documentosController');
 
@@ -30,7 +30,8 @@ const subirArchivos = (req, res, next) => {
 router.get('/', verificarToken, obtenerVentas);
 router.get('/estadisticas', verificarToken, obtenerEstadisticas);
 router.get('/cargas', verificarToken, obtenerCargas);
-router.post('/', verificarToken, soloAsesor, subirArchivos, crearVenta);
+router.get('/cups/:cups', verificarToken, soloAsesor, verificarCups);
+router.post('/', verificarToken, soloAsesor, crearVenta);
 router.put('/:id', verificarToken, editarVenta);
 router.delete('/:id', verificarToken, eliminarVenta);
 router.get('/:id/documentos', verificarToken, obtenerDocumentosVenta);
